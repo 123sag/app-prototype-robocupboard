@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RoboCupboard Next-Gen Prototype</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #000000;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Glassmorphism primitives */
+        .glass-panel {
+            background-color: rgba(217, 224, 230, 0.08);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(217, 224, 230, 0.15);
+            border-radius: 1.5rem;
+        }
+
+        .app-background {
+            background: radial-gradient(circle at top right, #121824, #0A0A0F);
+            background-size: cover;
+        }
+
+        /* Branding Buttons */
+        .neon-button {
+            background-color: #00E5FF;
+            color: #0A0A0F;
+            box-shadow: 0 0 20px rgba(0, 229, 255, 0.3);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .neon-button:active { transform: scale(0.96); filter: brightness(1.2); }
+
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Vision AI Laser Sweep */
+        .scan-laser {
+            position: absolute;
+            width: 100%;
+            height: 2px;
+            background: #00E5FF;
+            box-shadow: 0 0 15px #00E5FF, 0 0 30px #00E5FF;
+            z-index: 50;
+            animation: laser-move 2.5s ease-in-out infinite;
+        }
+        @keyframes laser-move {
+            0% { top: 10%; opacity: 0; }
+            50% { opacity: 1; }
+            100% { top: 90%; opacity: 0; }
+        }
+
+        .uv-beam {
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 100%;
+            background: linear-gradient(to bottom, transparent, rgba(0, 229, 255, 0.1), transparent);
+            animation: uv-scan 4s linear infinite;
+        }
+        @keyframes uv-scan {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100%); }
+        }
+
+        .screen { display: none; width: 100%; height: 100%; flex-direction: column; }
+        .screen.active { display: flex; }
+        
+        #camera-feed { transform: scaleX(-1); }
+
+        .fabric-preset, .uv-preset-btn, .option-btn {
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.2s ease;
+        }
+        .active-preset, .active-option {
+            background: rgba(0, 229, 255, 0.15) !important;
+            border-color: #00E5FF !important;
+            box-shadow: 0 0 15px rgba(0, 229, 255, 0.3);
+        }
+
+        #toast-container { pointer-events: none; }
+        .toast {
+            pointer-events: auto;
+            animation: slideIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes slideIn { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .toast.hide { animation: slideOut 0.4s ease-in forwards; }
+        @keyframes slideOut { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-100%); opacity: 0; } }
+
+        input[type=range] { -webkit-appearance: none; background: transparent; cursor: pointer; }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 22px; width: 22px; border-radius: 50%;
+            background: #00E5FF; margin-top: -8px; box-shadow: 0 0 10px rgba(0, 229, 255, 0.5);
+        }
+    </style>
+</head>
+<body class="flex justify-center bg-black h-screen overflow-hidden text-gray-200">
+
+    <div id="app-container" class="w-full h-full max-w-md app-background relative overflow-hidden shadow-2xl mx-auto flex flex-col">
+        
+        <!-- Toast Notification Container -->
+        <div id="toast-container" class="absolute top-0 left-0 right-0 p-4 z-[2000] flex flex-col gap-2"></div>
+
+        <!-- Regional Language Engine -->
+        <div class="fixed top-4 right-4 z-[1000]">
+            <select id="lang-switcher" onchange="updateLanguage(this.value)" class="bg-black/50 border border-white/20 text-[10px] font-bold rounded-full px-2 py-1 outline-none text-cyan-400 backdrop-blur-md uppercase tracking-widest cursor-pointer">
+                <option value="en">EN</option>
+                <option value="hi">HI</option>
+                <option value="mr">MR</option>
+            </select>
+        </div>
+
+        <!-- SCREEN: SPLASH -->
+        <div id="screen-splash" class="screen active p-8 flex items-center justify-center relative">
+            <div id="splash-logo-container" class="mb-12 relative text-center flex flex-col items-center">
+                <div class="absolute inset-0 bg-cyan-500/20 blur-3xl animate-pulse rounded-full"></div>
+                <svg width="120" height="120" viewBox="0 0 24 24" fill="none" class="relative z-10">
+                    <path class="logo-path" d="M16 22h2c.5 0 1-.2 1.4-.6.4-.4.6-.9.6-1.4V4c0-.5-.2-1-.6-1.4C19 2.2 18.5 2 18 2h-2" stroke="#00E5FF" stroke-width="1.5" stroke-linecap="round"></path>
+                    <path class="logo-path" d="M8 2H6c-.5 0-1 .2-1.4.6C4.2 3 4 3.5 4 4v16c0 .5.2 1 .6 1.4.4.4.9.6 1.4.6h2" stroke="#00E5FF" stroke-width="1.5" stroke-linecap="round"></path>
+                    <path class="logo-path" d="M12 2v20" stroke="#00E5FF" stroke-width="1.5" stroke-linecap="round"></path>
+                </svg>
+            </div>
+            <div class="text-center z-10">
+                <h1 class="text-4xl font-black text-white tracking-tighter mb-2 uppercase i18n-app-name">ROBOCUPBOARD</h1>
+                <p class="text-cyan-400 font-bold tracking-[0.3em] text-[10px] uppercase i18n-tagline">Autonomous Garment Care</p>
+                
+                <div id="splash-actions" class="w-full space-y-4 opacity-0 pointer-events-none transition-all duration-700 mt-20">
+                    <button onclick="navigateTo('screen-login')" class="w-full h-14 neon-button rounded-2xl font-black text-lg uppercase tracking-widest i18n-login">Login</button>
+                    <button onclick="navigateTo('screen-dashboard')" class="w-full h-14 glass-panel text-white font-bold text-sm i18n-guest">Continue as Guest</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- SCREEN: DASHBOARD -->
+        <div id="screen-dashboard" class="screen h-full w-full p-6 pt-12 overflow-y-auto no-scrollbar pb-32">
+            <header class="flex justify-between items-center mb-8">
+                <div>
+                    <p id="welcome-date" class="text-gray-400 text-sm font-medium">---</p>
+                    <h2 class="text-3xl font-bold text-white tracking-tight" id="user-name">Hello, Guest</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="navigateTo('screen-sensors')" class="h-10 w-10 glass-panel flex items-center justify-center text-white"><i data-lucide="activity" class="w-5 h-5"></i></button>
+                    <button onclick="navigateTo('screen-eco')" class="h-10 w-10 glass-panel flex items-center justify-center text-white"><i data-lucide="leaf" class="w-5 h-5"></i></button>
+                    <button onclick="navigateTo('screen-login')" class="h-10 w-10 glass-panel flex items-center justify-center text-red-400 border-red-500/30" title="Log Out">
+                        <i data-lucide="log-out" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- OUTFIT & SMART ENSEMBLE CARD -->
+            <div id="weather-card" class="glass-panel p-5 mb-6 border-l-4 border-l-yellow-400 bg-gradient-to-r from-yellow-500/10 to-transparent transition-all duration-500">
+                <div class="flex justify-between items-start">
+                    <div class="flex flex-col">
+                        <div class="flex items-center gap-2 mb-1">
+                            <i id="weather-icon" data-lucide="sun" class="w-6 h-6 text-yellow-400"></i>
+                            <span id="weather-temp" class="text-2xl font-black text-white">28°C</span>
+                        </div>
+                        <p id="weather-desc" class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Sunny • Bengaluru</p>
+                    </div>
+                    <div class="text-right max-w-[55%]">
+                        <p class="text-[9px] text-cyan-400 font-black uppercase tracking-widest mb-1">SMART ENSEMBLE</p>
+                        <h4 id="outfit-suggestion" class="text-white font-bold text-sm leading-tight">--</h4>
+                        <p id="shoe-suggestion" class="text-cyan-200 font-bold text-[10px] mt-1 tracking-tight">--</p>
+                        <p id="outfit-reason" class="text-[9px] text-gray-500 mt-1 italic leading-tight">"Calculating perfect look..."</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="grid grid-cols-3 gap-3 mb-6">
+                <div class="glass-panel p-3 text-center border-t-2 border-purple-500/50">
+                    <p class="text-[8px] font-black text-gray-500 uppercase mb-1">Items</p>
+                    <p class="text-white font-black text-sm" id="stat-items">3</p>
+                </div>
+                <div class="glass-panel p-3 text-center border-t-2 border-blue-500/50">
+                    <p class="text-[8px] font-black text-gray-500 uppercase mb-1">Cycle</p>
+                    <p class="text-white font-black text-sm">22m</p>
+                </div>
+                <button onclick="triggerAIScan()" class="glass-panel p-3 text-center border-t-2 border-cyan-500/50 bg-cyan-400/5 hover:bg-cyan-400/10 transition-colors">
+                    <p class="text-[8px] font-black text-cyan-400 uppercase mb-1">Vision AI</p>
+                    <i data-lucide="scan" class="w-4 h-4 mx-auto text-cyan-400"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 mb-24">
+                <button onclick="navigateTo('screen-uv')" class="glass-panel p-6 flex flex-col items-center gap-3 hover:bg-white/5 transition-all">
+                    <i data-lucide="sun" class="w-10 h-10 text-cyan-400"></i>
+                    <span class="text-white font-bold text-[10px] uppercase i18n-uv-shield">UV Shield</span>
+                </button>
+                <button onclick="navigateTo('screen-iron')" class="glass-panel p-6 flex flex-col items-center gap-3 hover:bg-white/5 transition-all">
+                    <i data-lucide="wind" class="w-10 h-10 text-cyan-400"></i>
+                    <span class="text-white font-bold text-[10px] uppercase i18n-ironing">Ironing</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN: CLOSET -->
+        <div id="screen-clothing" class="screen h-full w-full p-6 pt-16 overflow-y-auto no-scrollbar pb-32">
+            <header class="flex justify-between items-center mb-8">
+                <div>
+                    <h2 class="text-3xl font-black text-white i18n-closet uppercase tracking-tight">Closet</h2>
+                    <p class="text-[10px] text-cyan-400 font-bold uppercase tracking-widest mt-1"><span id="closet-count">0</span> Items Tracked</p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="initiateItemSave()" class="h-10 w-10 glass-panel flex items-center justify-center text-cyan-400 border-cyan-400/30 hover:bg-cyan-400/10"><i data-lucide="plus" class="w-5 h-5"></i></button>
+                    <button onclick="triggerAIScan()" class="h-10 w-10 glass-panel flex items-center justify-center text-cyan-400 hover:bg-cyan-400/10 transition-colors"><i data-lucide="scan" class="w-5 h-5"></i></button>
+                </div>
+            </header>
+            <div id="wardrobe-list" class="space-y-4 pb-32"></div>
+        </div>
+
+        <!-- SCREEN: IRONING SUITE -->
+        <div id="screen-iron" class="screen h-full w-full p-6 pt-12 overflow-y-auto no-scrollbar pb-32">
+            <div class="flex items-center gap-4 mb-6">
+                <button onclick="navigateTo('screen-dashboard')" class="h-10 w-10 glass-panel flex items-center justify-center text-gray-400">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </button>
+                <h2 class="text-2xl font-black text-white tracking-tight i18n-ironing uppercase">IRONING SUITE</h2>
+            </div>
+
+            <div class="mb-8">
+                <h4 class="text-cyan-400 text-[11px] font-black uppercase tracking-[0.25em] mb-4 flex items-center gap-2 pl-2">
+                    <i data-lucide="sparkles" class="w-3 h-3"></i> Fabric Presets
+                </h4>
+                <div class="flex gap-3 overflow-x-auto pb-4 px-1 no-scrollbar">
+                    <button onclick="applyPreset('silk', this)" class="fabric-preset h-20 min-w-[95px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shadow-lg"><span class="text-[13px] font-black text-white uppercase">Silk</span><span class="text-[10px] text-gray-400 font-bold">30°C</span></button>
+                    <button onclick="applyPreset('wool', this)" class="fabric-preset h-20 min-w-[95px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shadow-lg"><span class="text-[13px] font-black text-white uppercase">Wool</span><span class="text-[10px] text-gray-400 font-bold">120°C</span></button>
+                    <button onclick="applyPreset('cotton', this)" class="fabric-preset active-preset h-20 min-w-[95px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shadow-lg"><span class="text-[13px] font-black text-white uppercase">Cotton</span><span class="text-[10px] text-cyan-200 font-bold">160°C</span></button>
+                    <button onclick="applyPreset('linen', this)" class="fabric-preset h-20 min-w-[95px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shadow-lg"><span class="text-[13px] font-black text-white uppercase">Linen</span><span class="text-[10px] text-gray-400 font-bold">200°C</span></button>
+                </div>
+            </div>
+
+            <div class="glass-panel p-6 mb-8 bg-gradient-to-br from-cyan-400/10 to-transparent border border-cyan-400/20">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-cyan-400 text-[10px] font-black uppercase tracking-widest mb-1">Thermal Array 01</p>
+                        <h4 class="text-white font-bold text-lg uppercase tracking-tight">Active Status</h4>
+                        <p id="iron-status-text" class="text-gray-500 text-[10px] mt-1 italic uppercase tracking-tighter">Ready for cycle</p>
+                    </div>
+                    <i data-lucide="wind" class="w-10 h-10 text-cyan-400 animate-pulse"></i>
+                </div>
+            </div>
+
+            <div class="space-y-8 mb-8">
+                <div class="glass-panel p-6">
+                    <div class="flex justify-between mb-4">
+                        <label class="text-xs font-bold text-cyan-400 uppercase tracking-widest">Temperature</label>
+                        <span id="temp-val" class="text-white font-black text-lg">160°C</span>
+                    </div>
+                    <input type="range" id="iron-temp" min="0" max="250" value="160" oninput="updateIronValue('temp', this.value)" class="w-full">
+                </div>
+
+                <div class="glass-panel p-6">
+                    <div class="flex justify-between mb-4">
+                        <label class="text-xs font-bold text-cyan-400 uppercase tracking-widest">Steam Level</label>
+                        <span id="steam-val" class="text-white font-black text-lg uppercase">Medium</span>
+                    </div>
+                    <input type="range" id="iron-steam" min="1" max="5" value="3" oninput="updateIronValue('steam', this.value)" class="w-full">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="toggleOption(this, 'Crisp')" class="option-btn h-12 rounded-xl glass-panel text-[10px] font-bold text-gray-400 uppercase transition-all">Crisp Fold</button>
+                    <button onclick="toggleOption(this, 'Sanitize')" class="option-btn h-12 rounded-xl glass-panel text-[10px] font-bold text-gray-400 uppercase transition-all">Sanitize</button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-panel p-4 flex gap-3 items-center">
+                        <i data-lucide="zap" class="w-4 h-4 text-yellow-400"></i>
+                        <div><p class="text-[9px] text-gray-500 font-bold uppercase tracking-widest">Power Est.</p><p id="est-power" class="text-white text-sm font-bold">0.42 kWh</p></div>
+                    </div>
+                    <div class="glass-panel p-4 flex gap-3 items-center">
+                        <i data-lucide="droplet" class="w-4 h-4 text-blue-400"></i>
+                        <div><p class="text-[9px] text-gray-500 font-bold uppercase tracking-widest">Water Est.</p><p id="est-water" class="text-white text-sm font-bold">0.15 L</p></div>
+                    </div>
+                </div>
+
+                <button onclick="startCycle('Ironing')" class="w-full h-16 neon-button rounded-2xl font-black text-lg uppercase tracking-widest mt-2 shadow-2xl">Initiate Press</button>
+            </div>
+        </div>
+
+        <!-- SCREEN: UV SHIELD -->
+        <div id="screen-uv" class="screen h-full w-full p-6 pt-12 overflow-y-auto no-scrollbar pb-32">
+            <div class="flex items-center gap-4 mb-6">
+                <button onclick="navigateTo('screen-dashboard')" class="h-10 w-10 glass-panel flex items-center justify-center text-gray-400">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </button>
+                <h2 class="text-2xl font-bold text-white tracking-tight i18n-uv-shield uppercase">UV SHIELD</h2>
+            </div>
+
+            <div class="glass-panel h-48 mb-8 relative overflow-hidden flex items-center justify-center bg-black/40 border border-cyan-400/20 shadow-2xl">
+                <div class="uv-beam"></div>
+                <div class="relative z-10 flex flex-col items-center text-center">
+                    <div class="h-20 w-20 rounded-full border border-cyan-400/20 flex items-center justify-center mb-3">
+                        <i data-lucide="sun" class="w-10 h-10 text-cyan-400 animate-pulse"></i>
+                    </div>
+                    <p class="text-cyan-400 text-[10px] font-black uppercase tracking-[0.2em]">Sanitizing Active</p>
+                    <p id="uv-kill-rate" class="text-white font-black text-sm mt-1">99.9% KILL RATE</p>
+                </div>
+            </div>
+
+            <h4 class="text-gray-400 text-[11px] font-black uppercase tracking-[0.25em] mb-4 flex items-center gap-2 pl-2">
+                <i data-lucide="check-shield" class="w-3 h-3 text-cyan-400"></i> Disinfection Presets
+            </h4>
+            <div class="grid grid-cols-2 gap-3 mb-8">
+                <button onclick="applyUVPreset('express', this)" class="uv-preset-btn h-16 rounded-2xl flex flex-col items-center justify-center shadow-lg active:scale-95"><span class="text-[11px] font-black text-white uppercase">Express</span><span class="text-[8px] text-gray-500 uppercase">5 MIN</span></button>
+                <button onclick="applyUVPreset('daily', this)" class="uv-preset-btn active-preset h-16 rounded-2xl flex flex-col items-center justify-center shadow-lg active:scale-95"><span class="text-[11px] font-black text-white uppercase">Daily</span><span class="text-[8px] text-cyan-200 uppercase">15 MIN</span></button>
+                <button onclick="applyUVPreset('sterile', this)" class="uv-preset-btn h-16 rounded-2xl flex flex-col items-center justify-center shadow-lg active:scale-95"><span class="text-[11px] font-black text-white uppercase">Sterile</span><span class="text-[8px] text-gray-500 uppercase">30 MIN</span></button>
+                <button onclick="applyUVPreset('medical', this)" class="uv-preset-btn h-16 rounded-2xl flex flex-col items-center justify-center shadow-lg active:scale-95"><span class="text-[11px] font-black text-white uppercase">Medical</span><span class="text-[8px] text-gray-500 uppercase">60 MIN</span></button>
+            </div>
+
+            <div class="space-y-6 pb-32">
+                <div class="glass-panel p-5">
+                    <div class="flex justify-between mb-4"><label class="text-xs font-bold text-cyan-400 uppercase">Manual Timer</label><span id="uv-time-val" class="text-white font-black text-lg">15 min</span></div>
+                    <input type="range" id="uv-duration" min="5" max="60" value="15" oninput="updateUVValue('time', this.value)" class="w-full">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="toggleOption(this, 'Odor Stop')" class="option-btn h-12 rounded-xl glass-panel text-[10px] font-bold text-gray-400 uppercase transition-all">Odor Stop</button>
+                    <button onclick="toggleOption(this, 'Allergen')" class="option-btn h-12 rounded-xl glass-panel text-[10px] font-bold text-gray-400 uppercase transition-all">Allergen</button>
+                </div>
+
+                <button onclick="startCycle('UV Shield')" class="w-full h-16 neon-button rounded-2xl font-black text-lg uppercase tracking-widest mt-2 shadow-2xl">Engage Shield</button>
+            </div>
+        </div>
+
+        <!-- SCREEN: LOGIN -->
+        <div id="screen-login" class="screen h-full w-full p-8 pt-20 overflow-y-auto no-scrollbar">
+            <button onclick="navigateTo('screen-splash')" class="mb-10 text-gray-400 hover:text-white transition-colors">
+                <i data-lucide="arrow-left"></i>
+            </button>
+            <h2 class="text-3xl font-black text-white mb-2 uppercase tracking-tight">Identity Check</h2>
+            <p class="text-gray-400 text-sm mb-12 font-medium">Authorized credential sync required.</p>
+            <div class="space-y-5">
+                <div class="space-y-1 px-1">
+                    <label class="text-[9px] font-bold text-cyan-400 uppercase tracking-widest ml-1">Name</label>
+                    <input type="text" id="login-username" value="" placeholder="Enter Name" class="w-full h-14 glass-panel px-6 text-white outline-none focus:border-cyan-400 transition-all font-medium">
+                </div>
+                <div class="space-y-1 px-1">
+                    <label class="text-[9px] font-bold text-cyan-400 uppercase tracking-widest ml-1">Email ID</label>
+                    <input type="email" id="login-email" value="" placeholder="email@example.com" class="w-full h-14 glass-panel px-6 text-white outline-none focus:border-cyan-400 transition-all font-medium">
+                </div>
+                <div class="space-y-1 px-1">
+                    <label class="text-[9px] font-bold text-cyan-400 uppercase tracking-widest ml-1">Password</label>
+                    <input type="password" id="login-password" value="" placeholder="Enter Password" class="w-full h-14 glass-panel px-6 text-white outline-none focus:border-cyan-400 transition-all font-medium">
+                </div>
+                <button onclick="handleStandardLogin()" class="w-full h-16 neon-button rounded-2xl font-black text-lg mt-8 uppercase active:scale-95 transition-transform">Authorize Session</button>
+            </div>
+        </div>
+
+        <!-- NAVIGATION BAR -->
+        <nav id="bottom-nav" class="absolute bottom-0 left-0 right-0 h-24 bg-black/60 backdrop-blur-lg border-t border-white/10 rounded-t-[2.5rem] flex justify-around items-center pt-2 hidden z-40">
+            <button onclick="navigateTo('screen-dashboard')" class="nav-item flex flex-col items-center gap-1 text-cyan-400">
+                <i data-lucide="home"></i><span class="text-[9px] font-bold uppercase">Home</span>
+            </button>
+            <button onclick="navigateTo('screen-clothing')" class="nav-item flex flex-col items-center gap-1 text-gray-500">
+                <i data-lucide="shirt"></i><span class="text-[9px] font-bold uppercase">Closet</span>
+            </button>
+        </nav>
+
+        <!-- MODALS -->
+        <div id="modal-delete-confirm" class="modal fixed inset-0 z-[600] hidden items-center justify-center p-8 bg-black/95">
+            <div class="glass-panel w-full p-8 border-red-500/50 bg-red-500/5 text-center">
+                <i data-lucide="trash-2" class="w-16 h-16 text-red-500 mx-auto mb-6"></i>
+                <h3 class="text-white text-xl font-black mb-2 uppercase tracking-tight">Delete Garment?</h3>
+                <p class="text-gray-400 text-sm mb-8 leading-relaxed">This action will permanently remove the item from your closet.</p>
+                <div class="grid grid-cols-2 gap-4 mt-8">
+                    <button onclick="closeAllModals()" class="h-12 glass-panel text-gray-400 font-bold text-xs uppercase rounded-xl">CANCEL</button>
+                    <button onclick="confirmDelete()" class="h-12 bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg">CONFIRM</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="modal-safety" class="modal fixed inset-0 z-[500] hidden items-center justify-center p-8 bg-black/95">
+            <div class="glass-panel w-full p-8 border-red-500/50 bg-red-500/5 text-center">
+                <i data-lucide="shield-alert" class="w-16 h-16 text-red-500 mx-auto mb-6"></i>
+                <h3 class="text-white text-xl font-black mb-2 uppercase" id="safety-title">Safety Lock</h3>
+                <p id="safety-msg" class="text-gray-400 text-sm mb-8 leading-relaxed">Temperature hazardous for active material.</p>
+                <button onclick="autoFixSafety()" class="h-14 neon-button bg-red-500 text-white rounded-xl w-full font-black uppercase text-xs">Apply Correction</button>
+                <button onclick="closeAllModals()" class="mt-4 text-gray-500 font-bold uppercase text-[10px] tracking-widest">Dismiss</button>
+            </div>
+        </div>
+
+        <div id="modal-logging-in" class="modal fixed inset-0 z-[400] hidden flex items-center justify-center p-8 pointer-events-none">
+            <div class="glass-panel p-10 flex flex-col items-center text-center">
+                <svg class="animate-spin h-10 w-10 text-cyan-400 mb-6" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                <h3 class="text-white font-black text-lg mb-2 uppercase" id="auth-status-text">Handshaking...</h3>
+                <p id="auth-subtitle" class="text-[10px] text-gray-500 font-bold uppercase tracking-widest">Database Verification</p>
+            </div>
+        </div>
+
+        <!-- MODAL: AI SCAN -->
+        <div id="modal-ai-scan" class="modal fixed inset-0 z-[200] bg-black hidden flex-col">
+            <div class="flex-1 relative bg-gray-900 flex items-center justify-center overflow-hidden">
+                <button onclick="closeAllModals()" class="absolute top-6 left-6 z-50 h-10 w-10 glass-panel flex items-center justify-center text-white hover:bg-white/20 rounded-full border border-white/10">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </button>
+                <video id="camera-feed" class="w-full h-full object-cover" autoplay playsinline muted></video>
+                <div class="scan-laser"></div>
+                <div class="absolute inset-0 border-[40px] border-black/40 pointer-events-none"></div>
+                <div id="scan-status" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-cyan-400 font-black uppercase tracking-[0.3em] text-sm hidden">Spectral Analysis...</div>
+            </div>
+            
+            <div id="scan-results" class="h-[75vh] glass-panel m-4 p-5 hidden overflow-y-auto no-scrollbar fade-in bg-black/60 backdrop-blur-xl border border-cyan-400/30">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-white font-black text-xl uppercase tracking-tight">Care Blueprint</h3>
+                    <span id="res-confidence" class="bg-cyan-400/20 text-cyan-400 px-2 py-0.5 rounded text-[10px] font-black">--% MATCH</span>
+                </div>
+                
+                <p class="text-[9px] text-yellow-400 font-bold italic mb-4 text-center px-4 leading-tight opacity-80">
+                    Note: AI analysis can make mistakes. Please verify detected fabric type for optimal care.
+                </p>
+
+                <div class="bg-white/5 p-4 rounded-2xl mb-4 border border-white/10 text-center shadow-lg">
+                    <p class="text-[9px] text-gray-400 font-bold uppercase tracking-widest mb-1">Identified Item</p>
+                    <h2 class="text-3xl font-black text-white uppercase tracking-tight text-shadow-glow animate-pulse" id="res-type">DETECTING...</h2>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mb-6">
+                    <div class="bg-white/5 p-3 rounded-2xl border border-cyan-400/20">
+                        <p class="text-[8px] text-gray-500 font-black uppercase mb-1">Is this fabric type correct?</p>
+                        <div id="fabric-select-container">
+                            <select id="res-fabric-select" class="glass-panel w-full mb-1 text-[10px] font-bold text-cyan-400 outline-none p-1 border-white/10 bg-black/20">
+                                <option value="Cotton">Cotton</option><option value="Silk">Silk</option>
+                                <option value="Wool">Wool</option><option value="Leather">Leather</option>
+                            </select>
+                        </div>
+                        <p class="text-cyan-400 text-[10px] font-bold" id="res-color">...</p>
+                    </div>
+                    <div class="bg-white/5 p-3 rounded-2xl">
+                        <p class="text-[8px] text-gray-500 font-black uppercase mb-1">State Analysis</p>
+                        <p class="text-white text-[10px] font-bold" id="res-wrinkle">Wrinkles: --</p>
+                        <p class="text-white text-[10px] font-bold" id="res-dirt">Dirt: --</p>
+                    </div>
+                </div>
+                
+                <div class="bg-cyan-400/10 p-4 rounded-2xl mb-6 border border-cyan-400/20">
+                    <p id="res-reco-sentence" class="text-cyan-100 text-xs font-medium italic text-center">"Analyzing context..."</p>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2 mb-6 text-center">
+                    <div class="bg-white/5 p-2 rounded-xl"><p class="text-[8px] text-gray-500">Heat</p><p class="text-white font-black text-xs" id="res-heat">--</p></div>
+                    <div class="bg-white/5 p-2 rounded-xl"><p class="text-[8px] text-gray-500">UV</p><p class="text-white font-black text-xs" id="res-uv">--</p></div>
+                    <div class="bg-white/5 p-2 rounded-xl"><p class="text-[8px] text-gray-500">Eco</p><p class="text-green-400 font-black text-xs uppercase" id="res-eco">Off</p></div>
+                </div>
+                <div class="space-y-3 mb-8">
+                    <div class="flex justify-between items-center px-1"><p class="text-[9px] text-gray-500 font-black uppercase">Condition</p><p class="text-green-400 font-black text-xs" id="res-health">--%</p></div>
+                    <div class="h-1.5 w-full bg-white/10 rounded-full overflow-hidden"><div id="res-health-bar" class="h-full bg-green-500 transition-all duration-1000" style="width: 0%"></div></div>
+                </div>
+                <div class="grid grid-cols-2 gap-3 mt-6">
+                    <button onclick="closeAllModals()" class="h-12 glass-panel text-gray-400 font-bold text-xs uppercase rounded-xl">Back</button>
+                    <button id="scan-confirm-btn" onclick="initiateItemSave()" class="h-12 neon-button rounded-xl font-black text-xs uppercase shadow-2xl">Sync & Name</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="modal-rename" class="modal fixed inset-0 z-[250] hidden items-center justify-center p-8 bg-black/80">
+            <div class="glass-panel w-full p-6 border-cyan-400/30">
+                <h3 class="text-white font-black text-lg mb-4 uppercase" id="rename-modal-title">Edit Name</h3>
+                <input type="text" id="item-name-input" class="w-full h-12 glass-panel px-4 text-white mb-4 outline-none focus:border-cyan-400">
+                <button onclick="confirmSaveItem()" class="w-full h-12 neon-button rounded-xl font-black text-xs uppercase">Save Changes</button>
+            </div>
+        </div>
+
+        <div id="modal-overlay" class="absolute inset-0 bg-black/80 backdrop-blur-sm z-[100] hidden" onclick="closeAllModals()"></div>
+    </div>
+
+    <canvas id="capture-canvas" class="hidden"></canvas>
+
+    <script>
+        const apiKey = ""; 
+        let cameraStream = null;
+        let wardrobeData = [
+            { id: 1, name: "White Oxford", type: "Cotton", health: 85, color: "White", image: null },
+            { id: 2, name: "Charcoal Suit", type: "Wool", health: 92, color: "Grey", image: null },
+            { id: 3, name: "Indigo Denim", type: "Cotton", health: 98, color: "Indigo", image: null }
+        ];
+        let currentScanData = null;
+        let activeFabricType = 'cotton';
+        let deletingItemId = null;
+        let editingItemId = null;
+
+        const authorizedProfiles = [
+            { alias: "Sagar Wankhede", id: "sdwankhede2007@gmail.com", pass: "shyalallango" },
+            { alias: "rishitha", id: "rishithakalava@gmail.com", pass: "87654321" }
+        ];
+
+        function safeSet(id, val, prop = 'textContent') {
+            const el = document.getElementById(id);
+            if (el) el[prop] = val;
+            return el;
+        }
+
+        // --- GLOBAL UI ---
+        function closeAllModals() {
+            if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+            document.getElementById('modal-overlay').classList.add('hidden');
+            document.querySelectorAll('.modal').forEach(m => { m.classList.add('hidden'); m.classList.remove('flex'); });
+        }
+
+        function showModal(modalId) {
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            const m = document.getElementById(modalId);
+            if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+        }
+
+        function navigateTo(screenId) {
+            closeAllModals();
+            document.querySelectorAll('.screen').forEach(s => { s.style.display = 'none'; s.classList.remove('active'); });
+            const target = document.getElementById(screenId);
+            if (target) { target.style.display = 'flex'; target.classList.add('active', 'fade-in'); }
+            const nav = document.getElementById('bottom-nav');
+            if (nav) nav.classList.toggle('hidden', ['screen-splash', 'screen-login'].includes(screenId));
+            if(screenId === 'screen-clothing') renderCloset();
+            if(screenId === 'screen-dashboard') { updateWeatherOutfit(); updateLiveDate(); }
+        }
+
+        function showToast(title, message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast glass-panel p-4 border-l-4 border-cyan-400 bg-black/80 shadow-2xl flex flex-col gap-1';
+            toast.innerHTML = `<h4 class="text-white font-bold text-xs uppercase">${title}</h4><p class="text-gray-400 text-[10px]">${message}</p>`;
+            container.appendChild(toast);
+            setTimeout(() => { toast.classList.add('hide'); setTimeout(() => toast.remove(), 400); }, 3500);
+        }
+
+        // --- AUTH ---
+        function handleStandardLogin() {
+            const aliasInput = document.getElementById('login-username').value;
+            const emailInput = document.getElementById('login-email').value;
+            const passInput = document.getElementById('login-password').value;
+
+            const user = authorizedProfiles.find(u => 
+                u.alias.toLowerCase() === aliasInput.toLowerCase() && 
+                u.id.toLowerCase() === emailInput.toLowerCase() && 
+                u.pass === passInput
+            );
+
+            if (user) {
+                showModal('modal-logging-in');
+                safeSet('auth-status-text', "Querying Database...");
+                setTimeout(() => { safeSet('auth-status-text', "Neural Sync Active..."); }, 600);
+                setTimeout(() => {
+                    safeSet('user-name', 'Hello, ' + user.alias);
+                    showToast('Welcome 🔓', 'Identity Verified.');
+                    navigateTo('screen-dashboard');
+                }, 1500);
+            } else { showToast('Denied', 'Invalid Credentials.'); }
+        }
+
+        // --- CLOSET CRUD ---
+        function renderCloset() {
+            const list = document.getElementById('wardrobe-list'); 
+            safeSet('closet-count', wardrobeData.length);
+            safeSet('stat-items', wardrobeData.length);
+            if(!list) return; list.innerHTML = '';
+            
+            if (wardrobeData.length === 0) {
+                list.innerHTML = `<div class="text-center py-20 text-gray-500 italic font-medium">No garments found.</div>`;
+                return;
+            }
+
+            wardrobeData.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'glass-panel p-3 flex gap-3 items-center group relative overflow-hidden';
+                el.innerHTML = `
+                    <div class="w-14 h-14 bg-white/5 rounded-xl flex items-center justify-center overflow-hidden border border-white/10">
+                        ${item.image ? `<img src="${item.image}" class="w-full h-full object-cover">` : '<i data-lucide="shirt" class="text-cyan-400"></i>'}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <h4 class="text-white font-bold text-sm truncate">${item.name}</h4>
+                        <p class="text-[10px] text-gray-400 uppercase font-black tracking-tighter">${item.type} • ${item.health}% HEALTH</p>
+                    </div>
+                    <div class="flex gap-1.5 ml-2">
+                        <button onclick="initiateEdit(${item.id})" class="h-9 w-9 glass-panel flex items-center justify-center text-cyan-400 border-cyan-400/20 hover:bg-cyan-400/10 transition-all"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                        <button onclick="deleteItem(${item.id})" class="h-9 w-9 glass-panel flex items-center justify-center text-red-500 hover:bg-red-500/10 border-red-500/20 transition-all"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </div>`;
+                list.appendChild(el);
+            });
+            lucide.createIcons();
+        }
+
+        function initiateItemSave() { 
+            editingItemId = null; 
+            safeSet('rename-modal-title', "Save New Garment");
+            closeAllModals(); 
+            showModal('modal-rename'); 
+            const input = document.getElementById('item-name-input'); 
+            if(input) input.value = currentScanData ? `${currentScanData.color} ${currentScanData.type}` : "New Garment"; 
+        }
+
+        function initiateEdit(id) { 
+            editingItemId = id; 
+            safeSet('rename-modal-title', "Edit Garment Name");
+            const item = wardrobeData.find(i => i.id === id);
+            showModal('modal-rename'); 
+            const input = document.getElementById('item-name-input');
+            if(input) input.value = item ? item.name : ""; 
+        }
+
+        function deleteItem(id) { deletingItemId = id; showModal('modal-delete-confirm'); }
+        function confirmDelete() { wardrobeData = wardrobeData.filter(i => i.id !== deletingItemId); renderCloset(); closeAllModals(); showToast('Deleted', 'Garment removed.'); }
+
+        function confirmSaveItem() {
+            const input = document.getElementById('item-name-input');
+            const name = input ? input.value : "New Item";
+            
+            const dropdown = document.getElementById('res-fabric-select');
+            const finalFabric = dropdown ? dropdown.value : (currentScanData ? currentScanData.fabric : "Mixed");
+
+            if(editingItemId) { 
+                const item = wardrobeData.find(i => i.id === editingItemId);
+                if(item) item.name = name;
+                showToast('Updated', 'Garment renamed.');
+            } else {
+                const health = currentScanData ? currentScanData.health : 90;
+                const color = currentScanData ? currentScanData.color : "Unknown";
+                const image = currentScanData ? currentScanData.image : null;
+                wardrobeData.push({ id: Date.now(), name: name, type: finalFabric, health: health, color: color, image: image });
+                showToast('Added', 'Saved to inventory.');
+            }
+            navigateTo('screen-clothing');
+        }
+
+        // --- DASHBOARD ---
+        function updateLiveDate() {
+            safeSet('welcome-date', new Intl.DateTimeFormat('en-IN', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date()));
+        }
+
+        function updateWeatherOutfit() {
+            const hour = new Date().getHours();
+            let look = { top: "", shoe: "", reason: "", border: "border-l-yellow-400" };
+            if (hour >= 6 && hour < 11) look = { top: "White Linen Shirt", shoe: "Clean White Mesh Sneakers", reason: "Daily Smart: Breathable and sharp for morning travel.", border: "border-l-yellow-400" };
+            else if (hour >= 11 && hour < 17) look = { top: "Navy Oxford Shirt", shoe: "Tan Leather Oxfords", reason: "Interview Ready: Professional tones and polished leather.", border: "border-l-cyan-400" };
+            else if (hour >= 17 && hour < 21) look = { top: "Charcoal Wool Blazer", shoe: "Dark Brown Suede Loafers", reason: "Social Networking: Sophisticated social evenings.", border: "border-l-orange-400" };
+            else look = { top: "Midnight Silk Shirt", shoe: "Polished Black Derbys", reason: "Party Mode: Elegant dark contrast for nightlife.", border: "border-l-purple-500" };
+
+            safeSet('outfit-suggestion', look.top);
+            safeSet('shoe-suggestion', `Pair with: ${look.shoe}`);
+            safeSet('outfit-reason', `"${look.reason}"`);
+            const card = document.getElementById('weather-card');
+            if(card) card.className = `glass-panel p-5 mb-6 border-l-4 ${look.border} bg-gradient-to-r from-white/5 to-transparent transition-all duration-500`;
+            lucide.createIcons();
+        }
+
+        // --- MECHANISMS ---
+        function updateIronValue(type, value) {
+            if(type === 'temp') {
+                const threshold = { silk: 60, wool: 150, cotton: 200, linen: 230 };
+                const minThreshold = { silk: 30, wool: 80, cotton: 120, linen: 150 };
+                
+                if (value > (threshold[activeFabricType] || 160)) { 
+                    safeSet('safety-title', 'Safety Lock: Thermal Breach');
+                    safeSet('safety-msg', `${activeFabricType.toUpperCase()} limit is ${threshold[activeFabricType]}°C. Excessive heat detected.`);
+                    showModal('modal-safety'); return; 
+                }
+
+                if (value < (minThreshold[activeFabricType] || 30)) {
+                    safeSet('safety-title', 'Safety Lock: Low Thermal');
+                    safeSet('safety-msg', `Temperature is too low. Thermal energy is insufficient to remove wrinkles for ${activeFabricType.toUpperCase()}.`);
+                    showModal('modal-safety'); return;
+                }
+
+                safeSet('temp-val', value + '°C');
+                safeSet('est-power', (0.2 + (value / 500)).toFixed(2) + ' kWh');
+            } else if(type === 'steam') {
+                const labels = ['Dry', 'Low', 'Medium', 'Heavy', 'Turbo'];
+                safeSet('steam-val', labels[value - 1] || 'Medium');
+                safeSet('est-water', (0.05 * value).toFixed(2) + ' L');
+            }
+        }
+
+        function autoFixSafety() {
+            const threshold = { silk: 30, wool: 120, cotton: 160, linen: 200 };
+            const safeVal = threshold[activeFabricType] || 160;
+            const slider = document.getElementById('iron-temp');
+            if(slider) { slider.value = safeVal; updateIronValue('temp', safeVal); }
+            closeAllModals();
+        }
+
+        function applyPreset(type, el) { 
+            activeFabricType = type;
+            const temp = type === 'silk' ? 30 : type === 'wool' ? 120 : type === 'cotton' ? 160 : 200;
+            const slider = document.getElementById('iron-temp');
+            if(slider) { slider.value = temp; updateIronValue('temp', temp); }
+            document.querySelectorAll('.fabric-preset').forEach(b => b.classList.remove('active-preset'));
+            el.classList.add('active-preset');
+        }
+
+        function applyUVPreset(type, el) {
+            const configs = { express: 5, daily: 15, sterile: 30, medical: 60 };
+            const dur = configs[type] || 15;
+            const slider = document.getElementById('uv-duration');
+            if(slider) { slider.value = dur; updateUVValue('time', dur); }
+            document.querySelectorAll('.uv-preset-btn').forEach(b => b.classList.remove('active-preset'));
+            el.classList.add('active-preset');
+        }
+
+        function updateUVValue(t, v) {
+            if(t === 'time') {
+                safeSet('uv-time-val', v + ' min');
+                safeSet('uv-kill-rate', v >= 30 ? "99.999% STERILE" : "99.9% KILL RATE");
+            }
+        }
+
+        function toggleOption(el, name) { el.classList.toggle('active-option'); }
+
+        // --- VISION AI ---
+        async function triggerAIScan() {
+            showModal('modal-ai-scan');
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                const video = document.getElementById('camera-feed');
+                if(video) video.srcObject = cameraStream;
+                await new Promise(r => setTimeout(r, 2000));
+                const canvas = document.getElementById('capture-canvas');
+                if(!video || !canvas) return;
+                canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+                canvas.getContext('2d').drawImage(video, 0, 0);
+                const dataUrl = canvas.toDataURL('image/png');
+                const base64 = dataUrl.split(',')[1];
+                const props = { garmentType:{type:"STRING"}, fabric:{type:"STRING"}, color:{type:"STRING"}, wrinkleLevel:{type:"NUMBER"}, dirtLevel:{type:"STRING"}, confidence:{type:"NUMBER"}, ironTemp:{type:"NUMBER"}, uvMins:{type:"NUMBER"}, ecoMode:{type:"BOOLEAN"}, fiberHealth:{type:"NUMBER"}, recommendation:{type:"STRING"} };
+                const payload = { contents:[{parts:[{text:"Analyze garment image and return detailed care blueprint JSON."}, {inlineData:{mimeType:"image/png",data:base64}}]}], generationConfig:{responseMimeType:"application/json",responseSchema:{type:"OBJECT",properties:props}} };
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, { method:'POST', body:JSON.stringify(payload) });
+                const aiData = JSON.parse((await response.json()).candidates[0].content.parts[0].text);
+                currentScanData = { type: aiData.garmentType, fabric: aiData.fabric, color: aiData.color, health: aiData.fiberHealth, image: dataUrl };
+                applyScanResults(aiData);
+            } catch (err) { simulateSmartDetection(); }
+        }
+
+        function applyScanResults(data) {
+            const typeEl = document.getElementById('res-type');
+            if(typeEl) { typeEl.classList.remove('animate-pulse'); typeEl.textContent = (data.garmentType || "Unknown").toUpperCase(); }
+            safeSet('res-color', `Color: ${data.color}`);
+            safeSet('res-wrinkle', `Wrinkles: ${data.wrinkleLevel}/5`);
+            safeSet('res-dirt', `Dirt: ${data.dirtLevel}`);
+            safeSet('res-heat', `${data.ironTemp}°C`);
+            safeSet('res-uv', `${data.uvMins}m`);
+            safeSet('res-eco', data.ecoMode ? 'Active' : 'Off');
+            safeSet('res-health', `${data.fiberHealth}%`);
+            safeSet('res-confidence', `${data.confidence || 98}% MATCH`);
+            safeSet('res-reco-sentence', `"${data.recommendation}"`);
+            
+            const fSelect = document.getElementById('res-fabric-select');
+            if(fSelect) fSelect.value = data.fabric;
+
+            const bar = document.getElementById('res-health-bar'); if(bar) bar.style.width = `${data.fiberHealth}%`;
+            const resPanel = document.getElementById('scan-results'); if(resPanel) resPanel.classList.remove('hidden');
+            const statusPanel = document.getElementById('scan-status'); if(statusPanel) statusPanel.classList.add('hidden');
+        }
+
+        function simulateSmartDetection() {
+            setTimeout(() => {
+                const mock = { garmentType: "Oxford Shirt", fabric: "Cotton", color: "Blue", wrinkleLevel: 3, dirtLevel: "Low", ironTemp: 160, uvMins: 15, ecoMode: true, fiberHealth: 92, recommendation: "Daily professional standard cycle recommended.", confidence: 96 };
+                currentScanData = { ...mock, image: null }; applyScanResults(mock);
+            }, 1000);
+        }
+
+        function startCycle(m) { showToast(m, 'Cycle started.'); }
+
+        window.onload = () => { updateLiveDate(); updateWeatherOutfit(); lucide.createIcons(); setTimeout(() => { const sp = document.getElementById('splash-actions'); if(sp) sp.classList.remove('opacity-0', 'pointer-events-none'); }, 1000); };
+    </script>
+</body>
+</html>
